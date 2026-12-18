@@ -20,9 +20,14 @@ Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; pu
 if (![RunnerDisk]::GetDiskFreeSpaceEx($base, [ref]$available, [ref]$total, [ref]$free)) { throw 'Cannot query Windows backing filesystem' }
 @{ path = 'windows-backing:' + $base; freeBytes = $available } | ConvertTo-Json -Compress
 `;
-export async function windowsBackingSample(): Promise<DiskSample> {
+// The scheduled WSL job has a Linux-only PATH. Keep executable selection local to this probe.
+const windowsPowerShell = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
+function launchProbe(file: string, args: string[]) {
+  return spawn(file, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+}
+export async function windowsBackingSample(launch = launchProbe): Promise<DiskSample> {
   return new Promise(resolveResult => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(backingScript, 'utf16le').toString('base64')], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = launch(windowsPowerShell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(backingScript, 'utf16le').toString('base64')]);
     let output = ''; let finished = false;
     const finish = (sample: DiskSample) => { if (!finished) { finished = true; clearTimeout(timer); resolveResult(sample); } };
     const timer = setTimeout(() => { child.kill('SIGKILL'); finish({ path: 'windows-backing', error: 'Windows disk probe timed out' }); }, 5000);
